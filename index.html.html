@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>Location Diagnostic</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--card:#1b293b;--muted:#9fb0c5;--accent:#69b7ff;--line:#31445d}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#101827,#14263a);color:#f4f7fb;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+main{max-width:620px;margin:0 auto;padding:24px 0 40px}h1{font-size:25px;margin:0 0 6px}.sub{color:var(--muted);font-size:14px;line-height:1.45;margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0}
+.status{display:flex;align-items:center;gap:9px;font-weight:600}.dot{width:10px;height:10px;border-radius:50%;background:#8997a8}.dot.ok{background:#4bd39a}.dot.err{background:#ff7272}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.metric{background:#132033;border-radius:12px;padding:12px;min-width:0}.label{font-size:12px;color:var(--muted);margin-bottom:7px}.value{font-size:17px;font-weight:650;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+button{width:100%;border:0;border-radius:13px;padding:15px 12px;font-size:16px;font-weight:650;background:var(--accent);color:#071525;margin-top:10px}
+button.secondary{background:#2b4059;color:#f4f7fb}button:disabled{opacity:.5}
+.small{font-size:13px;color:var(--muted);line-height:1.5}.row{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row span:last-child{text-align:right;overflow-wrap:anywhere}
+a{color:#9bd0ff}.warn{color:#ffd18a}.foot{font-size:12px;color:var(--muted);line-height:1.5;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Location Diagnostic</h1>
+  <div class="sub">Công cụ đọc vị trí mà Safari nhận từ dịch vụ định vị iOS. Công cụ không thay đổi GPS và không gửi tọa độ tới máy chủ.</div>
+
+  <section class="card">
+    <div class="status"><span id="dot" class="dot"></span><span id="status">Chưa yêu cầu vị trí</span></div>
+    <div class="small" id="hint" style="margin-top:8px">Nhấn “Đọc vị trí hiện tại” và cho phép Safari truy cập vị trí khi được hỏi.</div>
+    <button id="once">Đọc vị trí hiện tại</button>
+    <button id="watch" class="secondary">Bắt đầu theo dõi liên tục</button>
+    <button id="stop" class="secondary" disabled>Dừng theo dõi</button>
+  </section>
+
+  <section class="card">
+    <div class="grid">
+      <div class="metric"><div class="label">Vĩ độ (Latitude)</div><div class="value" id="lat">—</div></div>
+      <div class="metric"><div class="label">Kinh độ (Longitude)</div><div class="value" id="lon">—</div></div>
+      <div class="metric"><div class="label">Độ chính xác ngang</div><div class="value" id="acc">—</div></div>
+      <div class="metric"><div class="label">Độ cao</div><div class="value" id="alt">—</div></div>
+      <div class="metric"><div class="label">Tốc độ</div><div class="value" id="speed">—</div></div>
+      <div class="metric"><div class="label">Hướng di chuyển</div><div class="value" id="heading">—</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row"><span class="small">Thời điểm đo</span><span id="time">—</span></div>
+    <div class="row"><span class="small">Tuổi dữ liệu</span><span id="age">—</span></div>
+    <div class="row"><span class="small">Trạng thái quyền (theo yêu cầu)</span><span id="permission">Chưa kiểm tra</span></div>
+    <div class="row"><span class="small">Nguồn mô phỏng</span><span>Safari không cung cấp cờ này</span></div>
+  </section>
+
+  <section class="card">
+    <button id="copy" class="secondary" disabled>Sao chép tọa độ</button>
+    <button id="map" class="secondary" disabled>Mở tọa độ trong Apple Maps</button>
+    <div class="small" style="margin-top:10px">Đối chiếu thủ công với vị trí hiển thị trong Apple Maps và vị trí bạn chủ động gửi trong Zalo.</div>
+  </section>
+
+  <div class="foot">
+    Riêng tư: mã này không dùng máy chủ, quảng cáo, phân tích hay thư viện bên ngoài. Tọa độ chỉ nằm trong trang đang mở. Safari chỉ cấp quyền khi bạn đồng ý. Độ chính xác là ước tính của hệ thống, không phải cam kết tuyệt đối.
+    <br><br><span class="warn">Lưu ý:</span> Safari đọc vị trí cho chính trang web này; kết quả không cho biết trực tiếp Zalo đã gửi tọa độ nào lên máy chủ và không thể thay đổi vị trí mà Zalo nhận được.
+  </div>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ let watchId = null, last = null;
+ const setStatus = (msg, kind='') => {
+   $('status').textContent = msg;
+   $('dot').className = 'dot' + (kind ? ' '+kind : '');
+ };
+ const fmt = (n, digits=7) => Number.isFinite(n) ? n.toFixed(digits) : 'Không có dữ liệu';
+ function success(p) {
+   last = p;
+   const c = p.coords;
+   $('lat').textContent = fmt(c.latitude);
+   $('lon').textContent = fmt(c.longitude);
+   $('acc').textContent = Number.isFinite(c.accuracy) ? Math.round(c.accuracy)+' m' : '—';
+   $('alt').textContent = Number.isFinite(c.altitude) ? c.altitude.toFixed(1)+' m' : 'Không có dữ liệu';
+   $('speed').textContent = Number.isFinite(c.speed) ? (c.speed*3.6).toFixed(1)+' km/h' : 'Không có dữ liệu';
+   $('heading').textContent = Number.isFinite(c.heading) ? c.heading.toFixed(0)+'°' : 'Không có dữ liệu';
+   const d = new Date(p.timestamp);
+   $('time').textContent = d.toLocaleString('vi-VN');
+   $('age').textContent = Math.max(0,Math.round((Date.now()-p.timestamp)/1000))+' giây';
+   $('copy').disabled = false; $('map').disabled = false;
+   setStatus('Đã nhận tọa độ từ Safari','ok');
+   $('hint').textContent = 'Độ chính xác càng nhỏ (ví dụ 5–20 m) thường càng hữu ích; kết quả còn tùy môi trường.';
+ }
+ function failure(e) {
+   const messages = {1:'Bạn chưa cấp quyền vị trí cho Safari/trang web.',2:'iPhone hiện không xác định được vị trí.',3:'Yêu cầu định vị đã hết thời gian chờ.'};
+   setStatus(messages[e.code] || e.message || 'Không đọc được vị trí','err');
+   $('hint').textContent = 'Kiểm tra Cài đặt > Quyền riêng tư & Bảo mật > Dịch vụ định vị > Safari Websites, và bật Dịch vụ định vị.';
+ }
+ function options(){return {enableHighAccuracy:true, maximumAge:0, timeout:25000};}
+ function available(){
+   if (!window.isSecureContext || !navigator.geolocation) {
+     setStatus('Trang cần HTTPS để đọc vị trí','err');
+     $('hint').textContent = 'Hãy mở trang từ một địa chỉ HTTPS. Một số cách mở tệp HTML trực tiếp trong Files không được Safari cấp quyền định vị.';
+     return false;
+   }
+   return true;
+ }
+ $('once').addEventListener('click',()=>{
+   if(!available()) return;
+   setStatus('Đang yêu cầu vị trí…');
+   navigator.geolocation.getCurrentPosition(success,failure,options());
+ });
+ $('watch').addEventListener('click',()=>{
+   if(!available() || watchId!==null) return;
+   setStatus('Đang theo dõi vị trí…');
+   watchId=navigator.geolocation.watchPosition(success,failure,options());
+   $('watch').disabled=true; $('stop').disabled=false;
+ });
+ $('stop').addEventListener('click',()=>{
+   if(watchId!==null) navigator.geolocation.clearWatch(watchId);
+   watchId=null; $('watch').disabled=false; $('stop').disabled=true;
+   setStatus(last?'Đã dừng theo dõi':'Đã dừng');
+ });
+ $('copy').addEventListener('click',async()=>{
+   if(!last) return;
+   const c=last.coords, text=`${c.latitude}, ${c.longitude}`;
+   try { await navigator.clipboard.writeText(text); $('hint').textContent='Đã sao chép: '+text; }
+   catch { $('hint').textContent='Tọa độ: '+text; }
+ });
+ $('map').addEventListener('click',()=>{
+   if(!last) return;
+   const c=last.coords;
+   location.href=`https://maps.apple.com/?ll=${c.latitude},${c.longitude}`;
+ });
+})();
+</script>
+</body>
+</html>
